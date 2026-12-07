@@ -1,4 +1,4 @@
-const CACHE_NAME = 'calisthenie-maison-v4';
+const CACHE_NAME = 'calisthenie-maison-v5';
 const ASSETS = ['./index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 // Past this delay the cached copy is served, so a weak connection does not
 // leave the app loading; the network response still refreshes the cache.
