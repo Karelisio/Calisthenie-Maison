@@ -23,6 +23,29 @@ Onglet **Séances**, carte « Réglages » en bas :
   « Annuler l'import » (en haut de l'onglet Séances) remet les données
   d'avant.
 
+## Passer à l'appli Android
+
+Kalisto est la version appli Android native (mêmes séances, exercices perso
+et suivi).
+
+1. Sur le téléphone Android, télécharger l'APK de Kalisto depuis la
+   [dernière Release](https://github.com/Karelisio/Kalisto/releases/latest)
+   et l'ouvrir ; si Android le demande, autoriser l'installation
+   d'applications depuis le navigateur.
+2. Sur ce même téléphone, ouvrir la PWA : onglet **Séances** → carte
+   « Kalisto arrive en appli Android » → **Transférer mes données**. Kalisto
+   s'ouvre et propose l'import. Si Kalisto n'est pas encore installée, Chrome
+   ouvre la page de la Release.
+3. Si les données sont trop volumineuses pour un lien (ou si le navigateur ne
+   sait pas les compresser), la PWA propose à la place un fichier
+   `kalisto-donnees.json` : le partager vers Kalisto, ou l'importer depuis
+   Kalisto (Réglages → Importer des données → Choisir un fichier).
+
+Les données restent aussi dans la PWA : rien n'y est effacé ni modifié. La
+carte se réduit ensuite à « Données transférées le … · Renvoyer ».
+
+**iPhone** : rien ne change, la carte n'apparaît pas.
+
 ## Modifier le site
 
 En cas d'envoi de `index.html` par l'interface web de GitHub, garder dans le
