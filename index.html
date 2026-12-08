@@ -1053,11 +1053,16 @@ function watchDownload(){
 const UPDATE_RELEASE_PAGE_URL = 'https://github.com/Karelisio/Calisthenie-Maison/releases/tag/apk-material-latest';
 /* Affiché dans les réglages : permet de savoir en un coup d'œil quelle
    version est réellement installée (à incrémenter à chaque publication). */
-const APP_BUILD = '20';
+const APP_BUILD = '21';
 /* Journal des nouveautés, du plus récent au plus ancien. À compléter à chaque
    fois qu'on incrémente APP_BUILD : c'est ce que l'app affiche toute seule au
    premier lancement après une mise à jour. */
 const CHANGELOG = [
+  {v:'21', title:'Transfert vers Kalisto, la nouvelle appli Android', items:[
+    "Kalisto arrive en appli Android entièrement native. En haut de l'onglet Séances, « Transférer mes données » lui envoie en un geste tes séances, tes exercices perso, tes réglages et ton suivi.",
+    "Installe d'abord Kalisto depuis sa page GitHub (le lien s'affiche si elle ne s'ouvre pas).",
+    "Rien n'est effacé ici : tes données restent aussi dans cette appli."
+  ]},
   {v:'20', title:'Échauffement et étirements dans tes séances', items:[
     "Dans « Créer », le choix des exercices a maintenant les mêmes onglets que la bibliothèque : 💪 Exercices, 🔥 Échauffement et 🧘 Étirements. Tu peux donc mettre le Dead bug, le Bird-dog ou n'importe quel étirement dans une séance.",
     "La recherche y cherche dans les trois onglets à la fois.",
@@ -1091,10 +1096,6 @@ const CHANGELOG = [
     "Une pastille orange apparaît sur le bouton « Mise à jour » des réglages dès qu'une nouvelle version est disponible.",
     "La vérification se fait discrètement en arrière-plan, au maximum une fois toutes les 6 heures.",
     "Hors connexion, rien ne change : pas de fausse alerte."
-  ]},
-  {v:'13', title:'Ce journal', items:[
-    "Après chaque mise à jour, l'app affiche d'elle-même ce qui a changé.",
-    "Tu peux le rouvrir quand tu veux : bouton « ✨ Nouveautés » dans les réglages."
   ]},
 ];
 
@@ -1248,6 +1249,146 @@ function toast(msg){
   t.classList.add('show');
   clearTimeout(toast._t);
   toast._t = setTimeout(()=>t.classList.remove('show'), 1800);
+}
+
+/* ---------------- KALISTO (nouvelle appli Android) ----------------
+ * Passe toutes les données à Kalisto, la nouvelle appli native, sans jamais
+ * les modifier ici : seule la date du dernier transfert est notée, hors de
+ * gatherAllData. Proposé seulement sur Android. La charge est
+ * base64url(gzip(JSON)) :
+ *  - dans cette appli (Capacitor), un lien kalisto://import?payload=… : la
+ *    WebView l'ouvre par un simple ACTION_VIEW vers Kalisto (un lien
+ *    intent:// n'y marche pas), et rien ne se passe si Kalisto est absente :
+ *    si la page est toujours au premier plan 1,5 s après, on le dit ;
+ *  - dans un navigateur Android, un lien intent:// (Chrome suit
+ *    browser_fallback_url vers la Release si Kalisto est absente) ;
+ *  - charge trop grosse pour un Intent ou pas de CompressionStream : copie
+ *    dans le presse-papiers, à coller dans Kalisto. */
+const IS_ANDROID_DEVICE = (()=>{
+  try{ if(window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform()==='android') return true; }catch(e){}
+  return /Android/i.test(navigator.userAgent) && !/iPhone|iPad|iPod/i.test(navigator.userAgent);
+})();
+const LS_KALISTO_TRANSFER = 'cal_kalisto_transfer_v1';
+const KALISTO_RELEASE = 'https://github.com/Karelisio/Kalisto/releases/latest';
+const KALISTO_LINK_MAX = 200000; // caractères de charge au plus dans le lien (marge sous la limite Binder d’un Intent)
+const KALISTO_OPEN_WAIT_MS = 1500;
+let kalistoState = null; // null | 'opening' | 'notOpened' | 'copied' | 'copyFailed'
+let kalistoBusy = false;
+function loadKalistoTransfer(){ try{ return localStorage.getItem(LS_KALISTO_TRANSFER) || ''; }catch(e){ return ''; } }
+function markKalistoTransfer(){ try{ localStorage.setItem(LS_KALISTO_TRANSFER, new Date().toISOString()); }catch(e){} }
+function base64url(bytes){
+  let bin = '';
+  // Par morceaux : String.fromCharCode.apply sur tout l'export déborde la pile.
+  for(let i=0; i<bytes.length; i+=0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i+0x8000));
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+async function kalistoPack(json){
+  if(typeof CompressionStream!=='function') return null;
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+  return base64url(new Uint8Array(await new Response(stream).arrayBuffer()));
+}
+function kalistoIntentLink(payload){
+  return 'intent://import#Intent;scheme=kalisto;package=com.karelisio.kalisto;S.payload=' + payload
+    + ';S.browser_fallback_url=' + encodeURIComponent(KALISTO_RELEASE) + ';end';
+}
+async function copyToClipboard(text){
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(text); return true; }
+  }catch(e){}
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
+    document.body.appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  }catch(e){ return false; }
+}
+/* Ouvre Kalisto depuis cette appli. Si Kalisto s'ouvre, cette page passe en
+   arrière-plan (perte du focus, page masquée) : le transfert est noté. Sinon
+   elle reste visible et la carte propose de l'installer. */
+function openKalistoFromApp(url){
+  let left = false;
+  const onVisibility = ()=>{ if(document.visibilityState==='hidden') left = true; };
+  const onLeave = ()=>{ left = true; };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onLeave);
+  window.addEventListener('blur', onLeave);
+  kalistoState = 'opening';
+  render();
+  location.href = url;
+  return new Promise(resolve=>setTimeout(()=>{
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onLeave);
+    window.removeEventListener('blur', onLeave);
+    if(left || document.visibilityState!=='visible'){ markKalistoTransfer(); kalistoState = null; }
+    else kalistoState = 'notOpened';
+    resolve();
+  }, KALISTO_OPEN_WAIT_MS));
+}
+async function transferToKalisto(){
+  if(kalistoBusy) return;
+  kalistoBusy = true;
+  kalistoState = null;
+  try{
+    const json = JSON.stringify(gatherAllData());
+    let payload = null;
+    try{ payload = await kalistoPack(json); }catch(e){ payload = null; }
+    if(payload && payload.length<=KALISTO_LINK_MAX){
+      if(isNativeApp()){
+        await openKalistoFromApp('kalisto://import?payload=' + payload);
+      } else {
+        location.href = kalistoIntentLink(payload);
+        markKalistoTransfer();
+      }
+    } else if(await copyToClipboard(payload || json)){
+      // Charge compressée si possible : bien plus petite que le JSON (le
+      // presse-papiers Android refuse les très gros textes) ; Kalisto lit les deux.
+      markKalistoTransfer();
+      kalistoState = 'copied';
+    } else {
+      kalistoState = 'copyFailed';
+    }
+  }catch(e){
+    kalistoState = null;
+    toast('Transfert impossible : ' + (e && e.message || e));
+  }finally{
+    kalistoBusy = false;
+    if(view === 'home') render();
+  }
+}
+function renderKalistoNote(){
+  const link = `<a href="${escapeHtml(KALISTO_RELEASE)}" target="_blank" rel="noopener" style="color:var(--accent2);word-break:break-all;">${escapeHtml(KALISTO_RELEASE.replace(/^https:\/\//,''))}</a>`;
+  const p = html => `<p data-kalisto-note="${kalistoState}" style="margin:10px 0 0;font-size:13px;">${html}</p>`;
+  if(kalistoState==='notOpened') return p(`${escapeHtml("Kalisto ne s'est pas ouverte ? Installe-la d'abord :")} ${link}`)
+    + `<button class="btn sm ghost" style="margin-top:8px;" data-action="kalistoTransfer">Réessayer</button>`;
+  if(kalistoState==='copied') return p(`${escapeHtml('Données copiées. Ouvre Kalisto → Réglages → Importer des données → Coller depuis le presse-papiers.')}<br>${escapeHtml("Kalisto n'est pas encore installée ?")} ${link}`);
+  if(kalistoState==='copyFailed') return p(escapeHtml('Copie impossible ici. Utilise 📤 Export dans les réglages, copie le texte, puis dans Kalisto : Réglages → Importer des données.'));
+  return '';
+}
+function renderKalistoCard(){
+  if(!IS_ANDROID_DEVICE) return '';
+  const note = renderKalistoNote();
+  const last = loadKalistoTransfer();
+  const date = last ? new Date(last) : null;
+  if(date && !isNaN(date.getTime()) && kalistoState!=='opening'){
+    const when = date.toLocaleDateString('fr-FR', {day:'numeric', month:'long', year:'numeric'});
+    return `<div class="card tight" data-kalisto="done">
+    <div class="row wrap" style="gap:8px;font-size:13px;color:var(--muted);">
+      <span>📲 ${escapeHtml('Données transférées le ' + when)}</span><span aria-hidden="true">·</span>
+      <button class="btn sm ghost" data-action="kalistoTransfer">Renvoyer</button>
+    </div>${note}
+  </div>`;
+  }
+  const opening = kalistoState==='opening';
+  return `<div class="card" data-kalisto="offer" style="border-color:var(--accent2);">
+    <h2>📲 ${escapeHtml('Kalisto arrive : la nouvelle appli')}</h2>
+    <p style="margin:6px 0 12px;">${escapeHtml("Une appli Android entièrement native, plus rapide et plus complète. Transfère-lui tes séances, tes exercices perso, tes réglages et ton suivi : tout reste aussi ici.")}</p>
+    <button class="btn accent block" data-action="kalistoTransfer"${opening?' disabled':''}>${opening?'Ouverture de Kalisto…':'Transférer mes données'}</button>${note}
+  </div>`;
 }
 
 /* ---------------- AUDIO ----------------
@@ -1427,7 +1568,7 @@ function renderHeader(){
 
 /* ---------------- HOME ---------------- */
 function renderHome(){
-  const newBtn = `<button class="btn primary block" data-action="newSession" style="margin-bottom:16px;">+ Nouvelle séance</button>`;
+  const newBtn = renderKalistoCard() + `<button class="btn primary block" data-action="newSession" style="margin-bottom:16px;">+ Nouvelle séance</button>`;
   if(sessions.length===0){
     return newBtn + `<div class="empty"><div class="big">🧘</div><h3>Aucune séance</h3><p>Crée ta première séance avec le bouton ci-dessus.</p></div>`;
   }
@@ -2628,6 +2769,7 @@ function attachEvents(){
     openChangelog: ()=>{ sheet={type:'changelog', since:null, auto:false}; render(); },
     openEquipment: ()=>{ sheet={type:'equipment'}; render(); },
     openExport: ()=>{ sheet={type:'export'}; render(); },
+    kalistoTransfer: transferToKalisto,
     openImport: ()=>{ sheet={type:'import'}; render(); },
     openUpdate: ()=>{
       sheet={type:'update'}; updateState={status:'idle', info:null, error:null}; render();

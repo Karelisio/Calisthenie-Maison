@@ -13,6 +13,18 @@ Application Android de musculation au poids du corps (calisthénie), sans matér
 - **Mode plein écran** natif, sans barre d'état.
 - **Mise à jour intégrée** : un bouton dans Réglages va chercher la dernière release GitHub et installe l'APK en place (signature stable, pas de perte de données).
 
+## Passer à Kalisto
+
+Kalisto est la nouvelle appli Android, entièrement native. Pour y retrouver tes séances, tes exercices perso, tes réglages et ton suivi :
+
+1. Installe l'APK de la dernière version de Kalisto : [Releases de Karelisio/Kalisto](https://github.com/Karelisio/Kalisto/releases/latest) (télécharge le fichier `.apk`).
+2. Si Android le demande, autorise l'installation d'applications depuis ton navigateur (ou ton gestionnaire de fichiers), puis installe.
+3. Dans cette appli : onglet **Séances** → **Transférer mes données**. Kalisto s'ouvre et te montre le résumé avant d'importer.
+
+Si tes données sont trop volumineuses pour un lien, elles sont copiées dans le presse-papiers : ouvre Kalisto → Réglages → Importer des données → **Coller depuis le presse-papiers**.
+
+Rien n'est effacé : tes données restent aussi ici, et tu peux renvoyer le transfert quand tu veux.
+
 ## Développement
 
 - `index.html` : l'application web complète (PWA), unique fichier source.
